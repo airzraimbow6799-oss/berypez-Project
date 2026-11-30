@@ -70,6 +70,63 @@ describe("countsAt", () => {
   });
 });
 
+describe("una reserva ocupa su lugar 90 minutos", () => {
+  const q = {
+    branch: "Lince",
+    date: DAY,
+    time: "20:00",
+    partySize: 1,
+    area: "interior" as const,
+    now: NOW,
+  };
+  const lleno = (time: string) => res({ time, partySize: DEMO_CAPACITY.seatsPerSlot });
+
+  it("sigue contando en las tres franjas que dura y se libera después", () => {
+    const list = [res({ time: "20:00", partySize: 6 })];
+    const seats = (time: string) => countsAt(list, "Lince", DAY, time).seats;
+    expect(["19:30", "20:00", "20:30", "21:00", "21:30"].map(seats)).toEqual([0, 6, 6, 6, 0]);
+  });
+
+  it("con el local lleno a las 20:00 no deja entrar a las 20:30 ni a las 21:00", () => {
+    const list = [lleno("20:00")];
+    for (const time of ["20:30", "21:00"]) {
+      expect(checkSlot(list, { ...q, time })).toEqual({ ok: false, reason: "full" });
+    }
+    expect(checkSlot(list, { ...q, time: "21:30" })).toEqual({ ok: true });
+  });
+
+  it("tampoco deja llegar antes si se cruza con una hora que ya está llena", () => {
+    const list = [lleno("20:00")];
+    for (const time of ["19:00", "19:30"]) {
+      expect(checkSlot(list, { ...q, time })).toEqual({ ok: false, reason: "full" });
+    }
+    expect(checkSlot(list, { ...q, time: "18:30" })).toEqual({ ok: true });
+  });
+
+  it("dos grupos que no coinciden en el local no se suman entre sí", () => {
+    const list = [res({ time: "18:30", partySize: 20 }), res({ time: "21:00", partySize: 20 })];
+    expect(checkSlot(list, { ...q, time: "19:30", partySize: 20 })).toEqual({ ok: true });
+  });
+
+  it("la terraza se cuenta igual: sigue ocupada mientras dura la reserva", () => {
+    const list = [res({ area: "terraza" }), res({ area: "terraza" })];
+    expect(checkSlot(list, { ...q, time: "21:00", area: "terraza" })).toEqual({
+      ok: false,
+      reason: "terrace_full",
+    });
+    expect(checkSlot(list, { ...q, time: "21:30", area: "terraza" })).toEqual({ ok: true });
+  });
+
+  it("el panel distingue «lleno» de «no se puede empezar aquí»", () => {
+    const byTime = Object.fromEntries(
+      slotsForDay([lleno("20:00")], "Lince", DAY, NOW).map((s) => [s.time, s]),
+    );
+    expect(byTime["19:30"]).toMatchObject({ state: "libre", seats: 0, isBookable: false });
+    expect(byTime["20:30"]).toMatchObject({ state: "completo", isBookable: false });
+    expect(byTime["21:30"]).toMatchObject({ state: "libre", isBookable: true });
+  });
+});
+
 describe("checkSlot", () => {
   const q = {
     branch: "Lince",
@@ -124,15 +181,15 @@ describe("checkSlot", () => {
 describe("slotsForDay", () => {
   it("marca pasadas, libres, casi llenas y completas, y la terraza llena", () => {
     const list = [
-      res({ time: "19:00", partySize: 32 }),
-      res({ time: "20:00", partySize: 40 }),
+      res({ time: "14:00", partySize: 32 }),
+      res({ time: "17:00", partySize: 40 }),
       res({ time: "21:00", area: "terraza" }),
       res({ time: "21:00", area: "terraza" }),
     ];
     const byTime = Object.fromEntries(slotsForDay(list, "Lince", DAY, NOW).map((s) => [s.time, s]));
     expect(byTime["12:00"]?.state).toBe("libre");
-    expect(byTime["19:00"]?.state).toBe("casi");
-    expect(byTime["20:00"]?.state).toBe("completo");
+    expect(byTime["14:00"]?.state).toBe("casi");
+    expect(byTime["17:00"]?.state).toBe("completo");
     expect(byTime["21:00"]?.terraceFull).toBe(true);
     expect(byTime["21:00"]?.state).toBe("libre");
     const earlyNow = Date.parse("2026-11-21T20:00:00Z"); // 15:00 en Lima

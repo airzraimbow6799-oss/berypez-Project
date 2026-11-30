@@ -1,7 +1,9 @@
 /** F4-01 · Franjas de reserva de 30 min según horario, aforo y anticipación (hora de Lima). */
 import type { OpeningHours } from "@/features/checkout/hours";
 
-export const SLOT_MINUTES = 30;
+import { coveredSlots, isSeatedAt, SLOT_MINUTES } from "./occupancy";
+
+export { SLOT_MINUTES };
 /** Última franja: una hora antes del cierre. */
 export const LAST_SEATING_BEFORE_CLOSE = 60;
 /** Mínimo de anticipación para reservar. */
@@ -44,7 +46,7 @@ type BuildSlotsInput = {
   date: string;
   hours: OpeningHours;
   capacity: number;
-  /** Personas ya reservadas por franja (clave: ISO con −05:00). */
+  /** Personas reservadas según su hora de llegada (clave: ISO con −05:00). */
   reserved: ReadonlyMap<string, number>;
   partySize: number;
   now: Date;
@@ -63,6 +65,9 @@ export function buildSlots({
   if (isBlocked) return [];
   const day = weekday(date);
   const earliest = now.getTime() + MIN_LEAD_MINUTES * 60_000;
+  const arrivals = [...reserved].map(([iso, seats]) => ({ start: Date.parse(iso), seats }));
+  const seatedDuring = (slot: number) =>
+    arrivals.reduce((sum, a) => sum + (isSeatedAt(a.start, slot) ? a.seats : 0), 0);
 
   return hours
     .filter((slot) => slot.day === day)
@@ -72,7 +77,9 @@ export function buildSlots({
       for (let m = toMinutes(slot.open); m <= last; m += SLOT_MINUTES) {
         const time = toHHMM(m);
         const startsAt = `${date}T${time}:00${LIMA_OFFSET}`;
-        const seatsLeft = Math.max(0, capacity - (reserved.get(startsAt) ?? 0));
+        // Manda el momento más lleno de toda la visita, no solo la hora de llegada.
+        const peak = Math.max(...coveredSlots(Date.parse(startsAt)).map(seatedDuring));
+        const seatsLeft = Math.max(0, capacity - peak);
         const isFuture = new Date(startsAt).getTime() >= earliest;
         times.push({ time, startsAt, seatsLeft, available: isFuture && seatsLeft >= partySize });
       }

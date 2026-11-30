@@ -36,6 +36,41 @@ describe("buildSlots", () => {
     expect(slots.find((s) => s.time === "12:00")).toMatchObject({ available: false, seatsLeft: 1 });
   });
 
+  it("una reserva ocupa su lugar 90 minutos: tampoco hay cupo antes ni después", () => {
+    const slots = buildSlots({
+      date: FRIDAY,
+      hours: HOURS,
+      capacity: 10,
+      reserved: new Map([["2026-11-20T12:00:00-05:00", 10]]),
+      partySize: 2,
+      now: new Date("2026-11-19T12:00:00-05:00"),
+    });
+    // 11:00 termina 12:30 y ya se cruza; la de las 12:00 se libera recién a las 13:30.
+    expect(slots.map((s) => [s.time, s.seatsLeft])).toEqual([
+      ["11:00", 0],
+      ["11:30", 0],
+      ["12:00", 0],
+      ["12:30", 0],
+      ["13:00", 0],
+    ]);
+  });
+
+  it("el cupo que queda es el de la franja más llena mientras dura la visita", () => {
+    const slots = buildSlots({
+      date: FRIDAY,
+      hours: [{ day: 5, open: "11:00", close: "16:00" }],
+      capacity: 10,
+      reserved: new Map([
+        ["2026-11-20T11:00:00-05:00", 3],
+        ["2026-11-20T13:00:00-05:00", 8],
+      ]),
+      partySize: 2,
+      now: new Date("2026-11-19T12:00:00-05:00"),
+    });
+    const left = Object.fromEntries(slots.map((s) => [s.time, s.seatsLeft]));
+    expect(left).toMatchObject({ "11:00": 7, "11:30": 7, "12:00": 2, "14:30": 10 });
+  });
+
   it("no ofrece franjas pasadas ni con menos de 1 hora de anticipación", () => {
     const slots = buildSlots({
       date: FRIDAY,

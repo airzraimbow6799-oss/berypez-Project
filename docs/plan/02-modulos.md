@@ -2,7 +2,7 @@
 
 Cada módulo trae: **objetivo, pantallas, datos, reglas, riesgos y pruebas**. Los puntos «A confirmar» van a la reunión con la dueña.
 
-**Qué existe hoy (verificado en el código):** panel en `src/app/panel` con login (`LoginForm.tsx`), tablero de pedidos en tiempo real (`PanelBoard.tsx`), reservas (`ReservationsBoard.tsx`); roles `admin` y `cocina` en `staff_roles`; reservas por **aforo por franja de 30 minutos** (`branches.seats_per_slot`), máximo 20 personas, con fechas bloqueadas; pedidos con `payment_method` y `payment_status`; tabla `payment_events` con evento único por proveedor. Realtime solo se usa en `PanelBoard`.
+**Qué existe hoy (verificado en el código):** panel en `src/app/panel` con login (`LoginForm.tsx`), tablero de pedidos en tiempo real (`PanelBoard.tsx`), reservas (`ReservationsBoard.tsx`); roles `admin` y `cocina` en `staff_roles`; reservas con **cupo de personas sentadas a la vez** (`branches.seats_per_slot`), revisado cada 30 minutos; cada reserva ocupa su lugar 90 minutos (valor de ejemplo), máximo 20 personas, con fechas bloqueadas; pedidos con `payment_method` y `payment_status`; tabla `payment_events` con evento único por proveedor. Realtime solo se usa en `PanelBoard`.
 
 ---
 
@@ -115,13 +115,13 @@ La idea del equipo: si todo se registra en la web, lo que ya está reservado **a
 ### Cómo funciona
 
 1. **Una sola fuente:** la tabla `reservations` (ya existe). Cada reserva guarda de dónde vino (`source`: web, teléfono o WhatsApp) y quién la registró (`created_by`, si fue personal).
-2. **Cupo por franja y por zona.** Hoy hay un aforo por franja de 30 minutos (`seats_per_slot`) y una zona opcional (interior o terraza). Se suma un **límite de reservas de terraza por franja** (por ejemplo 2 o 3, lo define el local). Cuando se llena, la opción «Terraza» se **bloquea para esa hora** y quedan «Interior» y «Me da igual».
+2. **Cupo por franja y por zona.** Hoy hay un cupo de personas sentadas a la vez (`seats_per_slot`) y una zona opcional (interior o terraza). Una reserva ocupa su lugar mientras dura la visita (90 minutos de ejemplo, `RESERVATION_MINUTES` y la función `private.create_reservation`), y solo se acepta si hay cupo en todas las franjas de 30 minutos que cubre. El límite de terraza hoy solo lo aplica el panel de demostración: falta en la web y en la base de datos. Se suma un **límite de reservas de terraza por franja** (por ejemplo 2 o 3, lo define el local). Cuando se llena, la opción «Terraza» se **bloquea para esa hora** y quedan «Interior» y «Me da igual».
 3. **El sitio público tacha** las franjas completas y muestra un mensaje claro: «La terraza está completa a esta hora. Elige interior o "me da igual"».
 4. **El panel tiene una sección de Reservas** con:
    - la lista del día y de los próximos 7 días (ya existe),
    - el botón **«Nueva reserva»** para cuando alguien llama o escribe por WhatsApp: formulario corto (día, hora, personas, zona, nombre, celular, correo opcional, observación) que **muestra qué franjas están libres y cuáles ocupadas antes de guardar**,
    - la ocupación de cada franja del día, con el contador de terraza («2 de 3»).
-5. **Misma validación para todos.** La web y el panel crean la reserva con la **misma función de la base de datos** (`reservations_create`, que ya bloquea por sede y franja dentro de la transacción). Así dos personas al mismo tiempo no superan el cupo, ni por la web ni por el panel.
+5. **Misma validación para todos.** La web y el panel crean la reserva con la **misma función de la base de datos** (`reservations_create`, que bloquea por sede y día dentro de la transacción). Así dos personas al mismo tiempo no superan el cupo, ni por la web ni por el panel.
 6. **Correo de confirmación** (Resend; `email_log` ya existe): agradece, repite fecha y hora, pide **llegar 15 minutos antes** e incluye el enlace para cancelar (el token de gestión ya existe). Si la reserva fue por teléfono y no hay correo, no se envía.
 7. **Aviso en vivo al panel** con cada reserva nueva, venga de la web o de otro administrador (módulo 4).
 8. **Los correos sirven después:** con consentimiento del cliente, permiten avisos y promociones a clientes inactivos. Hay que pedir el consentimiento de forma explícita y revisar el tratamiento de datos personales (Ley 29733 de Perú) con asesoría legal antes de usarlos para publicidad.
@@ -152,7 +152,7 @@ La idea del equipo: si todo se registra en la web, lo que ya está reservado **a
 
 1. ¿Cuántas reservas de terraza al mismo tiempo caben por hora? ¿Y de interior?
 2. ¿El aforo por franja actual (`seats_per_slot`, hoy 40) es correcto en cada sede?
-3. ¿Cuánto tiempo ocupa una reserva (90 minutos, 2 horas)? Hoy se cuenta por franja de 30 minutos.
+3. ¿Cuánto tiempo ocupa una reserva (90 minutos, 2 horas)? ¿Cambia los fines de semana o con grupos grandes? Hoy se usan 90 minutos como ejemplo.
 4. ¿Cuántos minutos esperan a una reserva que no llega?
 5. ¿Quiénes van a registrar las reservas por llamada o WhatsApp? Se les capacita con pasos simples.
 6. ¿Piden siempre el correo, o es opcional cuando reserva el personal por teléfono?

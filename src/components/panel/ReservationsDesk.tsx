@@ -22,6 +22,7 @@ import {
   slotStart,
   UNAVAILABLE_MESSAGES,
 } from "@/features/reservations/capacity";
+import { RESERVATION_MINUTES } from "@/features/reservations/occupancy";
 import {
   fieldErrors,
   newReservationSchema,
@@ -36,6 +37,9 @@ const AREA_OPTIONS: ReadonlyArray<{ value: AreaChoice; label: string }> = [
   { value: "terraza", label: "Terraza" },
   { value: "cualquiera", label: "Me da igual" },
 ];
+
+/** «1 h 30 min», a partir de la duración configurada. */
+const DURATION_LABEL = `${Math.floor(RESERVATION_MINUTES / 60)} h ${RESERVATION_MINUTES % 60} min`;
 
 const STATE_LABELS = {
   libre: "libre",
@@ -105,15 +109,18 @@ export function ReservationsDesk() {
 
       <section aria-labelledby="ocupacion" className="mt-5">
         <h2 id="ocupacion" className="text-xl font-semibold">
-          Hoy · ocupación por franja
+          Hoy · personas en el local por horario
         </h2>
         <p className="text-tinta-suave mt-1 text-sm">
-          Aforo de {DEMO_CAPACITY.seatsPerSlot} personas por franja y hasta{" "}
-          {DEMO_CAPACITY.terraceMaxParties} reservas de terraza a la misma hora.
+          Cada reserva ocupa su lugar {DURATION_LABEL} (duración de ejemplo). Cupo de{" "}
+          {DEMO_CAPACITY.seatsPerSlot} personas a la vez y hasta {DEMO_CAPACITY.terraceMaxParties}{" "}
+          reservas de terraza.
         </p>
         <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
           {slots.map((slot) => {
-            const isClosed = slot.state === "completo" || slot.state === "pasado";
+            const isClosed = !slot.isBookable;
+            // Hay lugar a esta hora, pero se llena antes de que termine una visita nueva.
+            const fillsLater = isClosed && (slot.state === "libre" || slot.state === "casi");
             const percent = Math.min(100, (slot.seats / DEMO_CAPACITY.seatsPerSlot) * 100);
             return (
               <li key={slot.time}>
@@ -121,13 +128,14 @@ export function ReservationsDesk() {
                   type="button"
                   disabled={isClosed}
                   onClick={() => openNew(slot.time)}
-                  aria-label={`${slot.time}, ${slot.seats} de ${DEMO_CAPACITY.seatsPerSlot} personas, terraza ${slot.terraceParties} de ${DEMO_CAPACITY.terraceMaxParties}, ${STATE_LABELS[slot.state]}`}
+                  aria-label={`${slot.time}, ${slot.seats} de ${DEMO_CAPACITY.seatsPerSlot} personas, terraza ${slot.terraceParties} de ${DEMO_CAPACITY.terraceMaxParties}, ${STATE_LABELS[slot.state]}${fillsLater ? ", no admite reservas nuevas" : ""}`}
                   className={cx(
                     "min-h-tactil border-borde w-full rounded-sm border p-2 text-left transition-colors disabled:cursor-not-allowed",
                     slot.state === "completo" && "bg-marino text-crema",
                     slot.state === "pasado" && "bg-crema-200 text-tinta-suave opacity-70",
                     slot.state === "casi" && "bg-aji-100 hover:border-marino-600",
                     slot.state === "libre" && "bg-superficie hover:border-marino-600",
+                    fillsLater && "border-dashed",
                   )}
                 >
                   <span className="flex items-baseline justify-between gap-2">
@@ -160,9 +168,11 @@ export function ReservationsDesk() {
                       ? "No disponible"
                       : slot.state === "completo"
                         ? "Completo"
-                        : slot.terraceFull
-                          ? "Terraza completa"
-                          : `Terraza ${slot.terraceParties}/${DEMO_CAPACITY.terraceMaxParties}`}
+                        : fillsLater
+                          ? "Se llena después"
+                          : slot.terraceFull
+                            ? "Terraza completa"
+                            : `Terraza ${slot.terraceParties}/${DEMO_CAPACITY.terraceMaxParties}`}
                   </span>
                 </button>
               </li>
@@ -328,7 +338,7 @@ function NewReservationDialog({
             aria-label="Hora"
           >
             {slots.map((slot) => {
-              const isClosed = slot.state === "completo" || slot.state === "pasado";
+              const isClosed = !slot.isBookable;
               const isChosen = form.time === slot.time;
               return (
                 <button
@@ -341,7 +351,9 @@ function NewReservationDialog({
                     isClosed
                       ? slot.state === "pasado"
                         ? "Ya no se puede reservar"
-                        : "Completo"
+                        : slot.state === "completo"
+                          ? "Completo"
+                          : "Se llena durante la visita"
                       : undefined
                   }
                   onClick={() => set("time", slot.time)}

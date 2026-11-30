@@ -285,15 +285,41 @@ describe("reservas (F4-01/F4-02)", () => {
     await reserve(6);
     await reserve(4);
     await expect(reserve(1)).rejects.toThrow(/Sin cupo/);
-    const other = await reserve(2, "2026-11-20T13:30:00-05:00");
-    expect(other.rows[0]?.manage_token).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("una reserva ocupa su lugar 90 minutos: no hay cupo mientras dura la visita", async () => {
+    // Las 10 personas de las 13:00 siguen sentadas hasta las 14:30.
+    for (const time of ["12:00", "12:30", "13:30", "14:00"]) {
+      await expect(reserve(1, `2026-11-20T${time}:00-05:00`)).rejects.toThrow(/Sin cupo/);
+    }
+    const after = await reserve(2, "2026-11-20T14:30:00-05:00");
+    expect(after.rows[0]?.manage_token).toMatch(/^[0-9a-f-]{36}$/);
+    const before = await reserve(2, "2026-11-20T11:30:00-05:00");
+    expect(before.rows).toHaveLength(1);
+  });
+
+  it("dos grupos que no coinciden en el local no se suman entre sí", async () => {
+    await reserve(5, "2026-11-20T17:00:00-05:00");
+    await reserve(5, "2026-11-20T19:30:00-05:00");
+    // A las 18:00 se cruza con cada grupo por separado: nunca hay más de 10.
+    await expect(reserve(5, "2026-11-20T18:30:00-05:00")).resolves.toBeDefined();
+    await expect(reserve(1, "2026-11-20T18:30:00-05:00")).rejects.toThrow(/Sin cupo/);
+  });
+
+  it("las canceladas liberan el lugar durante toda su duración", async () => {
+    await reserve(10, "2026-11-22T13:00:00-05:00");
+    await db.exec(
+      "update reservations set status = 'cancelled' where starts_at = '2026-11-22T13:00:00-05:00'",
+    );
+    await expect(reserve(10, "2026-11-22T14:00:00-05:00")).resolves.toBeDefined();
   });
 
   it("muestra el cupo usado por franja sin datos personales", async () => {
     const { rows } = await db.query<{ seats: number }>(
       "select seats from reservations_reserved_seats(1, '2026-11-20T00:00:00-05:00', '2026-11-21T00:00:00-05:00') order by starts_at",
     );
-    expect(rows.map((r) => r.seats)).toEqual([10, 2]);
+    // Agrupado por hora de llegada: 11:30, 13:00, 14:30, 17:00, 18:30 y 19:30.
+    expect(rows.map((r) => r.seats)).toEqual([2, 10, 2, 5, 5, 5]);
   });
 
   it("rechaza fechas bloqueadas", async () => {
