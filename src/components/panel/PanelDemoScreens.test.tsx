@@ -91,7 +91,9 @@ describe("Reservas con cupo", () => {
   it("muestra la ocupación de las franjas de hoy", async () => {
     render(<ReservationsDesk />);
     await screen.findByRole("heading", { name: "Reservas" });
-    expect(screen.getByRole("heading", { name: /ocupación por franja/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /personas en el local por horario/ }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /personas, terraza/ }).length).toBe(20);
   });
 

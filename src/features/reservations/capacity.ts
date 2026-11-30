@@ -1,13 +1,17 @@
 /**
  * Cupo de reservas por franja y por zona (módulo 3, «Reservas centralizadas»).
  *
- * Regla del local: toda reserva (web, llamada o WhatsApp) cuenta igual. Cada franja de 30
- * minutos tiene un aforo de personas y un límite de reservas de terraza; cuando la terraza se
- * llena, esa opción se bloquea para esa hora. Aquí vive la lógica pura; el backend real
- * (B-A1) aplica la misma regla dentro de la transacción de `reservations_create`.
+ * Regla del local: toda reserva (web, llamada o WhatsApp) cuenta igual y ocupa su lugar
+ * mientras dura la visita (`RESERVATION_MINUTES`). En cada franja de 30 minutos hay un cupo de
+ * personas sentadas y un límite de reservas de terraza; para aceptar una reserva tiene que haber
+ * lugar en todas las franjas que va a ocupar. Aquí vive la lógica pura; la base de datos aplica
+ * el mismo cupo de personas dentro de la transacción de `reservations_create` (el límite de
+ * terraza todavía no).
  */
+import { coveredSlots, isSeatedAt, SLOT_MINUTES } from "./occupancy";
 
-export const SLOT_MINUTES = 30;
+export { SLOT_MINUTES };
+
 export const MAX_PARTY_SIZE = 20;
 /** Antelación mínima para reservar (igual que la web). */
 export const LEAD_MINUTES = 60;
@@ -76,21 +80,43 @@ const holdsCapacity = (r: SlotReservation) => r.status === "confirmed" || r.stat
 
 export type SlotCounts = { seats: number; parties: number; terraceParties: number };
 
+/** Quiénes están sentados en la franja que empieza en `slot`, hayan llegado a la hora que sea. */
+function seatedAt(
+  reservations: readonly SlotReservation[],
+  branch: string,
+  slot: number,
+): SlotCounts {
+  const counts: SlotCounts = { seats: 0, parties: 0, terraceParties: 0 };
+  for (const r of reservations) {
+    if (r.branch !== branch || !holdsCapacity(r)) continue;
+    if (!isSeatedAt(Date.parse(r.startsAt), slot)) continue;
+    counts.seats += r.partySize;
+    counts.parties += 1;
+    if (r.area === "terraza") counts.terraceParties += 1;
+  }
+  return counts;
+}
+
 export function countsAt(
   reservations: readonly SlotReservation[],
   branch: string,
   date: string,
   time: string,
 ): SlotCounts {
-  const counts: SlotCounts = { seats: 0, parties: 0, terraceParties: 0 };
-  for (const r of reservations) {
-    if (r.branch !== branch || !holdsCapacity(r)) continue;
-    if (dateKeyLima(r.startsAt) !== date || slotOf(r.startsAt) !== time) continue;
-    counts.seats += r.partySize;
-    counts.parties += 1;
-    if (r.area === "terraza") counts.terraceParties += 1;
-  }
-  return counts;
+  return seatedAt(reservations, branch, slotStart(date, time).getTime());
+}
+
+/** El momento más lleno de una visita que empezara a esa hora. */
+function peakDuringVisit(
+  reservations: readonly SlotReservation[],
+  branch: string,
+  start: number,
+): { seats: number; terraceParties: number } {
+  const visit = coveredSlots(start).map((slot) => seatedAt(reservations, branch, slot));
+  return {
+    seats: Math.max(...visit.map((c) => c.seats)),
+    terraceParties: Math.max(...visit.map((c) => c.terraceParties)),
+  };
 }
 
 export type Unavailable = "past" | "too_big" | "full" | "terrace_full";
@@ -110,11 +136,11 @@ export function checkSlot(reservations: readonly SlotReservation[], q: SlotQuery
   if (slotStart(q.date, q.time).getTime() < q.now + LEAD_MINUTES * 60_000) {
     return { ok: false, reason: "past" };
   }
-  const counts = countsAt(reservations, q.branch, q.date, q.time);
-  if (q.area === "terraza" && counts.terraceParties >= DEMO_CAPACITY.terraceMaxParties) {
+  const peak = peakDuringVisit(reservations, q.branch, slotStart(q.date, q.time).getTime());
+  if (q.area === "terraza" && peak.terraceParties >= DEMO_CAPACITY.terraceMaxParties) {
     return { ok: false, reason: "terrace_full" };
   }
-  if (counts.seats + q.partySize > DEMO_CAPACITY.seatsPerSlot) return { ok: false, reason: "full" };
+  if (peak.seats + q.partySize > DEMO_CAPACITY.seatsPerSlot) return { ok: false, reason: "full" };
   return { ok: true };
 }
 
@@ -129,7 +155,11 @@ export type SlotState = "libre" | "casi" | "completo" | "pasado";
 
 export type SlotInfo = SlotCounts & {
   time: string;
+  /** Qué tan llena está esa franja. */
   state: SlotState;
+  /** ¿Se puede empezar una reserva aquí? Puede haber lugar ahora y llenarse durante la visita. */
+  isBookable: boolean;
+  /** No cabe otra reserva de terraza que empiece a esta hora. */
   terraceFull: boolean;
 };
 
@@ -146,11 +176,13 @@ export function slotsForDay(
     const full = counts.seats >= DEMO_CAPACITY.seatsPerSlot;
     const almost = counts.seats >= DEMO_CAPACITY.seatsPerSlot * 0.75;
     const state: SlotState = isPast ? "pasado" : full ? "completo" : almost ? "casi" : "libre";
+    const peak = peakDuringVisit(reservations, branch, slotStart(date, time).getTime());
     return {
       ...counts,
       time,
       state,
-      terraceFull: counts.terraceParties >= DEMO_CAPACITY.terraceMaxParties,
+      isBookable: !isPast && peak.seats < DEMO_CAPACITY.seatsPerSlot,
+      terraceFull: peak.terraceParties >= DEMO_CAPACITY.terraceMaxParties,
     };
   });
 }

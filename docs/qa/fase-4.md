@@ -7,7 +7,7 @@ _Estado_: 🟢 construido en `main` · 🔒 pendiente de Axel (constancia por co
 Resultado: ☐ sin ejecutar · ✅ pasa · ❌ falla (issue) · ⚠️ observación.
 
 **Reglas que se prueban:** franjas de 30 minutos según horario y aforo; anticipación mínima de **1 hora**; máximo **20 personas** por reserva
-(más: «escríbenos por WhatsApp»); fechas bloqueadas; reserva sin sobreventa (bloqueo por franja en Postgres); cancelar con el enlace (`manage_token`).
+(más: «escríbenos por WhatsApp»); fechas bloqueadas; cada reserva ocupa su lugar **90 minutos** (valor de ejemplo); reserva sin sobreventa (bloqueo por sede y día en Postgres); cancelar con el enlace (`manage_token`).
 Aforo y horario definitivos: pendientes de la dueña.
 
 ## Cobertura automática (actualizada 2026-11-15)
@@ -28,7 +28,7 @@ Aforo y horario definitivos: pendientes de la dueña.
 | RE-03 | Navegación entre pasos                 | Retroceder, tocar «Cambiar» en el resumen.                                                   | «Cambiar» vuelve **directo al resumen**; no se pierden los datos.                 | Medio   | 🔜   | —   | ☐         |
 | RE-04 | Franjas disponibles                    | Elegir cada sede y varios días.                                                              | Franjas cada 30 min, solo dentro del horario; las llenas aparecen no disponibles. | Alto    | —    | 🔑  | ☐         |
 | RE-05 | Anticipación mínima                    | Intentar reservar dentro de la próxima hora y justo a los 60 minutos.                        | Dentro de la hora: rechazada. A los 60 minutos: permitida.                        | Alto    | —    | 🔑  | ☐         |
-| RE-06 | Sobre el aforo                         | Llenar una franja y reservar una más.                                                        | Rechazada (409 «sin aforo»); la UI sugiere otra franja.                           | Crítico | —    | 🔑  | ☐         |
+| RE-06 | Sobre el aforo                         | Llenar una franja y reservar una más a esa hora, y también 1 h después o 1 h antes.          | Rechazada (409 «sin aforo»); la UI sugiere otra franja.                           | Crítico | —    | 🔑  | ☐         |
 | RE-07 | Reservas simultáneas                   | Dos personas reservan la **última** plaza de la misma franja al mismo tiempo (dos pestañas). | Solo una la obtiene; no hay sobreventa.                                           | Crítico | —    | 🔑  | ☐         |
 | RE-08 | Fechas bloqueadas y pasadas            | Elegir una fecha bloqueada, una pasada y una fuera del rango permitido.                      | No seleccionables; por API: 400 o 409.                                            | Alto    | —    | 🔑  | ☐         |
 | RE-09 | Número de personas                     | 0, 1, 20, 21 y texto.                                                                        | 1 a 20 permitidos; 21 muestra el aviso de WhatsApp; 0 y texto se rechazan.        | Alto    | —    | —   | ☐         |
